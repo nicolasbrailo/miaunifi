@@ -1,11 +1,13 @@
 import json
+import logging
 import os
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
 
 from miaunifi import device
-from miaunifi.__main__ import handle_upgrade, reported_version
+from miaunifi.__main__ import JournalFormatter, handle_upgrade, reported_version
 
 
 class TestVersion(unittest.TestCase):
@@ -40,6 +42,29 @@ class TestUpgrade(unittest.TestCase):
 
     def test_code_version_wins_over_stale_state(self):
         self.assertEqual(reported_version({"version": "1.0"}), device.VERSION)
+
+
+
+class TestJournalFormatter(unittest.TestCase):
+    def fmt(self, level, msg, exc_info=None):
+        record = logging.LogRecord("miaunifi", level, __file__, 1, msg, None, exc_info)
+        return JournalFormatter("%(levelname)s %(message)s").format(record)
+
+    def test_priorities(self):
+        self.assertEqual(self.fmt(logging.CRITICAL, "x"), "<2>CRITICAL x")
+        self.assertEqual(self.fmt(logging.ERROR, "x"), "<3>ERROR x")
+        self.assertEqual(self.fmt(logging.WARNING, "x"), "<4>WARNING x")
+        self.assertEqual(self.fmt(logging.INFO, "x"), "<6>INFO x")
+        self.assertEqual(self.fmt(logging.DEBUG, "x"), "<7>DEBUG x")
+
+    def test_every_traceback_line_prefixed(self):
+        try:
+            raise ValueError("boom")
+        except ValueError:
+            out = self.fmt(logging.ERROR, "failed", sys.exc_info())
+        lines = out.split("\n")
+        self.assertGreater(len(lines), 2)
+        self.assertTrue(all(line.startswith("<3>") for line in lines))
 
 
 if __name__ == "__main__":

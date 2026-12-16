@@ -26,6 +26,27 @@ def local_ip_for(host):
         return s.getsockname()[0]
 
 
+class JournalFormatter(logging.Formatter):
+    """Prefixes each line with its syslog priority (<3> for errors...): journald stores
+    stdout/stderr lines as info unless told otherwise, so log monitors miss our errors."""
+    PRIORITIES = ((logging.CRITICAL, 2), (logging.ERROR, 3), (logging.WARNING, 4),
+                  (logging.INFO, 6))
+
+    def format(self, record):
+        prio = next((p for lvl, p in self.PRIORITIES if record.levelno >= lvl), 7)
+        # journald splits on newlines, so tracebacks need the prefix on every line
+        return "\n".join(f"<{prio}>{line}" for line in super().format(record).split("\n"))
+
+
+def setup_logging(verbose):
+    fmt = "%(asctime)s %(levelname)s %(message)s"
+    handler = logging.StreamHandler()
+    # systemd sets JOURNAL_STREAM when our output goes to the journal
+    handler.setFormatter(JournalFormatter(fmt) if os.environ.get("JOURNAL_STREAM")
+                         else logging.Formatter(fmt))
+    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO, handlers=[handler])
+
+
 def load_state(path):
     try:
         with open(path) as f:
@@ -135,8 +156,7 @@ def main():
     except config.ConfigError as e:
         ap.error(str(e))
 
-    logging.basicConfig(level=logging.DEBUG if opts.verbose else logging.INFO,
-                        format="%(asctime)s %(levelname)s %(message)s")
+    setup_logging(opts.verbose)
 
     state = load_state(cfg.state)
     if cfg.mac:
